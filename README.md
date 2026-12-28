@@ -1,20 +1,29 @@
 # anon-legal-pl
 
-**Local-first PII anonymizer for Polish legal documents — built on [Microsoft Presidio](https://github.com/microsoft/presidio) + spaCy, with Polish-specific recognizers, an optional local-LLM pass, and built-in OCR. 100% offline.**
+**Local-first PII pseudonymizer for Polish legal documents — built on [Microsoft Presidio](https://github.com/microsoft/presidio) + spaCy, with Polish-specific recognizers, an optional local-LLM pass, and built-in OCR. Documents are processed on your machine; once the models are installed, no internet connection is needed.**
 
-**Lokalna anonimizacja akt prawnych (PL) — na bazie [Microsoft Presidio](https://github.com/microsoft/presidio) + spaCy, z polskimi rozpoznawaczami, opcjonalnym dopięciem lokalnego LLM-a i wbudowanym OCR. 100% offline — żadne dane nie opuszczają Twojej maszyny.**
+**Lokalna pseudonimizacja akt spraw i dokumentów prawnych (PL) — na bazie [Microsoft Presidio](https://github.com/microsoft/presidio) + spaCy, z polskimi rozpoznawaczami, opcjonalnym dopięciem lokalnego LLM-a i wbudowanym OCR. Dokumenty przetwarzasz na własnym komputerze; po instalacji modeli narzędzie nie potrzebuje internetu.**
 
-> ⚠️ Wynik **zawsze** wymaga przeglądu przez prawnika. Recall nigdy nie jest pełny — to narzędzie *pierwszego* przejścia, nie ostatniego.
+> ⚠️ Wynik **zawsze** wymaga przeglądu przez prawnika. Narzędzie może pozostawić niewykryte dane osobowe — służy do *pierwszego* przejścia, nie ostatniego.
+
+> 🔐 **Pseudonimizacja i mapa znaczników.** Narzędzie zastępuje wykryte dane znacznikami i tworzy mapę `znacznik → oryginał`. CLI zapisuje ją domyślnie w `mapa.json`. W UI plik `<plik>_mapa.json` powstaje po zaznaczeniu opcji „Zapisz też mapę”. Kto ma mapę, odtworzy dane, więc wynik nadal zawiera dane osobowe (art. 4 pkt 5 i motyw 26 RODO). Mapę przechowuj osobno od wyniku i chroń jak oryginał akt.
+>
+> 🌐 **Praca bez internetu:** przed nią zainstaluj potrzebne pakiety i model spaCy. Do OCR zainstaluj też Tesseracta z danymi językowymi, a do drugiego przebiegu Ollamę i model Bielik. Drugi przebieg łączy się z Ollamą pod `http://localhost:11434`. Streamlit domyślnie wysyła statystyki użycia (bez treści dokumentów). Aby je wyłączyć, w katalogu, z którego uruchamiasz Streamlit, utwórz lub uzupełnij plik `.streamlit/config.toml`:
+>
+> ```toml
+> [browser]
+> gatherUsageStats = false
+> ```
 
 ---
 
 ## Co dokłada na bazie Presidio
 
-Presidio daje framework wykrywania PII; tutaj jest **dostrojony pod polskie akta prawne**:
+Presidio daje framework wykrywania PII; tutaj jest **dostosowany do polskich akt spraw i dokumentów prawnych**:
 
 - ✅ **Polskie identyfikatory z sumą kontrolną** — PESEL / NIP / REGON (walidacja checksum → mniej fałszywych trafień niż goły regex).
-- ⚖️ **Wzorce prawnicze** — sygnatura akt, numer umowy, IBAN, obok osób/adresów/podmiotów.
-- 🧠 **spaCy NER** (`pl_core_news_lg`) — łapie nazwiska i adresy **w odmianie**.
+- ⚖️ **Wzorce prawnicze** — sygnatura akt, IBAN, obok osób/adresów/podmiotów.
+- 🧠 **spaCy NER** (`pl_core_news_lg`) — rozpoznaje nazwy osób i miejsc, także **w odmianie**, choć nie wszystkie.
 - 🇵🇱 **Opcjonalny drugi przebieg LLM** — [Bielik](https://huggingface.co/speakleash) (polski model) lokalnie przez **Ollamę**, dopina osoby/adresy, których NER nie złapał.
 - 📄 **OCR wbudowany** — strony z samym tekstem czyta PyMuPDF. Skany i strony łączące tekst z obrazami rozpoznaje Tesseract (`pol`) z automatyczną korektą orientacji (OSD).
 - 🔁 **Pseudonimizacja odwracalna** — spójne tagi (`[OSOBA_1]`, `[PESEL_1]`…) + mapa `tag → oryginał`, dzięki czemu odpowiedź modelu zmapujesz z powrotem na realne dane.
@@ -53,6 +62,8 @@ analizator = zbuduj_analizator("pl_core_news_lg")
 tekst, mapa = pseudonimizuj(pdf_na_tekst("akta.pdf"), analizator)
 ```
 
+Przy ponownym przetwarzaniu dokumentu istniejące znaczniki zachowują swoje numery. Nowa mapa i licznik w UI obejmują tylko podstawienia z bieżącego przebiegu.
+
 Reguły rozpoznają m.in. polskie telefony z etykietą, KRS, numery wpisów zawodowych i numery transakcji w formacie `CEN` oraz 13 cyfr i identyfikatory w innych formatach pod etykietami transakcji lub operacji. Powtórzenia tego samego numeru transakcji dostają ten sam znacznik.
 
 Reguły maskują tytuły zamówień, numery spraw z etykietą wielowierszową i numery BZP. Rozpoznają numery TED w formatach `009398-2099` i `2099/S 001-9398`. Przy etykiecie TED rozpoznają też krótsze numery bez zer wiodących, np. `TED: 9398-2099`. Powtórzenia dostają ten sam znacznik. Jeśli zapis może oznaczać datę lub zakres lat, każde wystąpienie wymaga etykiety.
@@ -66,7 +77,7 @@ python anonimizuj.py akta.txt  wynik.txt --bielik SpeakLeash/bielik-11b-v2.3-ins
 python ocr.py skan.pdf akta.txt            # PDF/skan → tekst (OCR offline)
 python ocr.py --wymus-ocr akta.pdf akta.txt
 ```
-Flagi: `--mapa` (plik mapy do odwrócenia), `--model` (spaCy lg/md/sm), `--prog` (próg pewności recall vs szum), `--bielik` (model Ollama).
+Flagi: `--mapa` (plik mapy do odwrócenia), `--model` (spaCy lg/md/sm), `--prog` (próg pewności wykrycia), `--bielik` (model Ollama).
 
 **UI (Streamlit, wsad wielu plików):**
 ```bash
@@ -98,9 +109,16 @@ Zmienna środowiskowa `TESSERACT_CMD` przyjmuje ścieżkę do programu lub nazw�
 Część zestawu otwartych narzędzi LegalTech (PL):
 - **[legal-cite-pl](https://github.com/apiotrowski-afk/legal-cite-pl)** — MCP: weryfikacja brzmienia przepisu PL/UE ze źródła.
 - **[commercial-legal-pl](https://github.com/apiotrowski-afk/commercial-legal-pl)** — Claude skill: redakcja i analiza umów (PL).
-- **[anon-legal-pl](https://github.com/apiotrowski-afk/anon-legal-pl)** — *(ten projekt)* lokalna anonimizacja akt prawnych (PL).
+- **[anon-legal-pl](https://github.com/apiotrowski-afk/anon-legal-pl)** — *(ten projekt)* lokalna pseudonimizacja akt spraw (PL).
 - **[kancelaria-dms](https://github.com/apiotrowski-afk/kancelaria-dms)** — DMS/CRM dla kancelarii (Google Workspace).
 
 ## Licencja
 
-Apache License 2.0 — zob. [LICENSE](LICENSE). (Presidio: MIT; spaCy: MIT — zachowaj ich noty przy redystrybucji.)
+Kod tego repozytorium: Apache License 2.0 — zob. [LICENSE](LICENSE).
+
+Zależności mają własne licencje:
+- **PyMuPDF** (odczyt PDF): GNU AGPL 3.0 albo licencja komercyjna Artifex;
+- **model spaCy `pl_core_news_lg`**: GNU GPL 3.0;
+- Presidio, spaCy, python-docx: MIT; Pillow: MIT-CMU; pytesseract, Tesseract, Streamlit: Apache 2.0.
+
+Jeśli rozpowszechniasz narzędzie razem z PyMuPDF lub modelem spaCy albo udostępniasz zmodyfikowaną wersję innym przez sieć, sprawdź obowiązki wynikające z tych licencji. Przy redystrybucji zachowaj noty licencyjne zależności.
