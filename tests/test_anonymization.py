@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 import spacy
 
-from anon_legal_pl.anonimizuj import _powtorzenia_pol, _rozlaczne, pseudonimizuj, zbuduj_analizator
+from anon_legal_pl.anonimizuj import (
+    _powtorzenia_pol, _rozlaczne, liczba_podstawien, pseudonimizuj, zbuduj_analizator,
+)
 
 
 class RulesTest(unittest.TestCase):
@@ -19,9 +21,36 @@ class RulesTest(unittest.TestCase):
 
     def mask(self, source, *, dodatkowe_osoby=()):
         text, mapping = pseudonimizuj(source, self.analyzer, dodatkowe_osoby=dodatkowe_osoby)
-        restored = re.sub(r"\[[A-Z_]+_\d+\]", lambda match: mapping[match[0]], text)
+        marker = r"\[[A-Z][A-Z0-9_]*_[0-9]+\]"
+        existing = set(re.findall(marker, source))
+        self.assertTrue(existing.isdisjoint(mapping))
+        restored = re.sub(marker, lambda m: m[0] if m[0] in existing else mapping[m[0]], text)
         self.assertEqual(restored, source)
         return text, mapping
+
+    def test_existing_marker_survives_reprocessing(self):
+        source = "[OSOBA_1] oraz Osoba Testowa"
+        text, mapping = self.mask(source, dodatkowe_osoby=("Osoba Testowa",))
+        self.assertEqual(text, "[OSOBA_1] oraz [OSOBA_2]")
+        self.assertEqual(mapping, {"[OSOBA_2]": "Osoba Testowa"})
+        self.assertEqual(liczba_podstawien(text, mapping), 1)
+        self.assertEqual(self.mask(text), (text, {}))
+        self.assertEqual(liczba_podstawien(text, {}), 0)
+
+    def test_marker_numbers_skip_later_collisions_and_count_repeats(self):
+        source = "Osoba Testowa\nDruga Osoba\nOsoba Testowa\n[OSOBA_1] [OSOBA_3]"
+        text, mapping = self.mask(source, dodatkowe_osoby=("Osoba Testowa", "Druga Osoba"))
+        self.assertEqual(text, "[OSOBA_2]\n[OSOBA_4]\n[OSOBA_2]\n[OSOBA_1] [OSOBA_3]")
+        self.assertEqual(mapping, {"[OSOBA_2]": "Osoba Testowa", "[OSOBA_4]": "Druga Osoba"})
+        self.assertEqual(liczba_podstawien(text, mapping), 3)
+
+    def test_existing_marker_inside_rule_or_model_span(self):
+        value = "Test [IPV6_1] Przykład"
+        text, _ = self.mask(value, dodatkowe_osoby=(value,))
+        self.assertEqual(text, "[OSOBA_1] [IPV6_1] [OSOBA_2]")
+        text, _ = self.mask(f"pn. „{value}”")
+        self.assertEqual(text, "pn. „[TYTUL_ZAMOWIENIA_1] [IPV6_1] [TYTUL_ZAMOWIENIA_2]”")
+        self.assertEqual(liczba_podstawien("[IPV6_1] [IPV6_2]", {"[IPV6_2]": "test"}), 1)
 
     def test_contact_and_registration_fields_keep_labels_and_date(self):
         source = (

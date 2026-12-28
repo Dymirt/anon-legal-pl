@@ -293,6 +293,7 @@ ETYK = {"PERSON": "OSOBA", "LOCATION": "ADRES", "ORGANIZATION": "PODMIOT",
         "PL_NUMER_SPRAWY": "NR_SPRAWY", "PL_TED": "NR_TED",
         "PL_TYTUL_ZAMOWIENIA": "TYTUL_ZAMOWIENIA", "PL_BZP": "NR_BZP", "PL_PODPIS": "OSOBA"}
 
+_ZNACZNIK = re.compile(r"\[[A-Z][A-Z0-9_]*_[0-9]+\]")
 _TYPY_NER = {"PERSON", "LOCATION", "ORGANIZATION"}
 _FORMY_PRAWNE = re.compile(_FORMA_PRAWNA, re.IGNORECASE)
 _FORMA_PRAWNA_NA_KONCU = re.compile(rf"{_FORMA_PRAWNA}\Z", re.IGNORECASE)
@@ -379,9 +380,9 @@ def _rozlaczne(zakresy):
     return scalone
 
 
-def _wykluczenia_nlp(tekst, dokladne, numeracja):
+def _wykluczenia_nlp(tekst, dokladne, dodatkowe):
     chronione = [m.span(m.lastgroup) for m in _NAGLOWKI.finditer(tekst)]
-    chronione.extend(numeracja)
+    chronione.extend(dodatkowe)
     chronione.extend((start, koniec) for start, koniec, _ in dokladne)
     polaczone = []
     for start, koniec in sorted(chronione):
@@ -524,6 +525,11 @@ def _powtorzenia_pol(tekst, zakresy):
             yield trafienie.start(), trafienie.end(), typ
 
 
+def liczba_podstawien(wynik: str, mapa: dict[str, str]) -> int:
+    """Policz wszystkie wystąpienia znaczników utworzonych w bieżącym przebiegu."""
+    return sum(m[0] in mapa for m in _ZNACZNIK.finditer(wynik))
+
+
 def pseudonimizuj(
     tekst: str, analyzer: AnalyzerEngine, prog: float = 0.4, *, dodatkowe_osoby: Iterable[str] = (),
 ) -> tuple[str, dict[str, str]]:
@@ -541,7 +547,19 @@ def pseudonimizuj(
         and not (r.entity_type == "IP_ADDRESS" and any(s <= r.start and r.end <= e for s, e in numeracja))
     ]
     dokladne = _rozlaczne([*zakresy_regul, *_powtorzenia_pol(tekst, zakresy_regul)])
-    wykluczenia = _wykluczenia_nlp(tekst, dokladne, numeracja)
+
+    # Zachowaj stare znaczniki także wewnątrz dłuższego trafienia reguły lub modelu.
+    zajete, znaczniki = set(), []
+    for m in _ZNACZNIK.finditer(tekst):
+        zajete.add(m[0])
+        znaczniki.append(m.span())
+    if znaczniki:
+        konce_znacznikow = [koniec for _, koniec in znaczniki]
+        dokladne = [
+            zakres for start, koniec, typ in dokladne
+            for zakres in _poza_zakresami(start, koniec, typ, znaczniki, konce_znacznikow)
+        ]
+    wykluczenia = _wykluczenia_nlp(tekst, dokladne, numeracja + znaczniki)
     konce = [koniec for _, koniec in wykluczenia]
     zakresy_nlp = [(r.start, r.end, r.entity_type) for r in wyniki if r.entity_type in _TYPY_NER]
     for osoba in set(dodatkowe_osoby):
@@ -565,8 +583,10 @@ def pseudonimizuj(
         et = ETYK.get(typ, typ)
         if (et, txt) in pseudo:
             return pseudo[et, txt]
-        licznik[et] = licznik.get(et, 0) + 1
-        t = f"[{et}_{licznik[et]}]"
+        numer = licznik.get(et, 0) + 1
+        while (t := f"[{et}_{numer}]") in zajete:
+            numer += 1
+        licznik[et] = numer
         pseudo[et, txt] = t
         mapa[t] = txt
         return t

@@ -10,10 +10,10 @@ Uruchomienie (w aktywnym venv, w folderze ze skryptami):
   pip install streamlit
   streamlit run ui.py
 """
-import os, re, json, tempfile
+import os, json, tempfile
 from importlib.util import find_spec
 import streamlit as st
-from anon_legal_pl.anonimizuj import pseudonimizuj, zbuduj_analizator
+from anon_legal_pl.anonimizuj import liczba_podstawien, pseudonimizuj, zbuduj_analizator
 from anonimizuj import bielik_dopnij, wczytaj
 
 from anon_legal_pl.ocr import pdf_na_tekst
@@ -29,8 +29,7 @@ def analizator(model):
 def anonimizuj_tekst(tekst, analyzer, prog, bielik_model=None):
     dodatkowe_osoby = bielik_dopnij(tekst, bielik_model) if bielik_model else ()
     wynik, mapa = pseudonimizuj(tekst, analyzer, prog, dodatkowe_osoby=dodatkowe_osoby)
-    liczba = sum(1 for tag in re.findall(r"\[[A-Z_]+_\d+\]", wynik) if tag in mapa)
-    return wynik, mapa, liczba
+    return wynik, mapa, liczba_podstawien(wynik, mapa)
 
 st.title("Anonimizacja akt — lokalnie")
 st.caption("Wszystko liczy się na tym komputerze. Wynik to pierwsze przejście — "
