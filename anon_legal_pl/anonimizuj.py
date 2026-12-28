@@ -89,7 +89,31 @@ _NUMER_TRANSAKCJI = (
     r"(?=(?:[A-Z]+[._/-])*[A-Z]*\d)[A-Z0-9](?:[A-Z0-9]|[._/-](?=[A-Z0-9])){5,}(?![\w/-])"
 )
 _SLOWO_PROPRIUM = r"(?-i:[A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]*(?:[-’'][A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]*)*)"
-_MIASTO = rf"{_SLOWO_PROPRIUM}(?:[ \t]+(?:nad|pod|w|{_SLOWO_PROPRIUM})){{0,3}}"
+_MIASTO = rf"{_SLOWO_PROPRIUM}(?:[ \t]+(?:(?:nad|pod|w)[ \t]+)?{_SLOWO_PROPRIUM}){{0,3}}"
+_ULICA = (
+    r"\b(?:ul\.|ulica|al\.|aleja|pl\.|plac|os\.|osiedle)\s+"
+    r"[^\W\d_][^\W\d_’-]*(?:(?:[ \t]+[^\W\d_][^\W\d_’-]*){0,4}"
+    r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)\d{1,4}[A-Za-z]?(?:/\d+)?(?![\w/-]))?"
+)
+_KOD = r"(?<![\w-])\d{2}-\d{3}(?![\w-])"
+_ODSTEP_W_ADRESIE = rf"(?:[ \t]*,)?{_ODSTEP}"
+_PRZED_MIASTEM_W_ADRESIE = rf"(?:\badres[ \t]*:{_ODSTEP}|{_ULICA}{_ODSTEP_W_ADRESIE})"
+# Po zakresie liczb może stać jednostka lub nagłówek następnego wiersza tabeli.
+_MIASTO_PO_KODZIE = rf"(?!(?:PLN|EUR|USD|zł|osób|wartość|kwota|razem)\b){_MIASTO}\b(?![ \t]*:)"
+# Przy zmianie wiersza wymagaj wyraźnego końca nazwy albo ulicy.
+_MIASTO_W_NOWYM_WIERSZU = rf"{_MIASTO_PO_KODZIE}(?=[ \t]*(?:[,;/().]|\r?$|{_ULICA}))"
+_KOD_POCZTOWY = (
+    rf"(?m)(?<=\b(?:kod\s+pocztowy|adres)(?:[ \t]*:)?{_ODSTEP}"
+    rf"|{_PRZED_MIASTEM_W_ADRESIE}{_MIASTO}[ \t]*,{_ODSTEP}|{_ULICA}{_ODSTEP_W_ADRESIE}){_KOD}"
+    rf"|{_KOD}(?=[ \t]+{_MIASTO_PO_KODZIE}|{_ODSTEP_W_ADRESIE}(?:{_MIASTO_W_NOWYM_WIERSZU}|{_ULICA}))"
+)
+_DZIEN = r"(?:0?[1-9]|[12]\d|3[01])"
+_MIESIAC = r"(?:0?[1-9]|1[0-2])"
+_DATA_PISMA = (
+    rf"(?:{_DZIEN}\s+(?:stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|"
+    rf"września|października|listopada|grudnia)|{_DZIEN}[./-]{_MIESIAC}[./-]\d{{4}}"
+    rf"|\d{{4}}-{_MIESIAC}-{_DZIEN})(?=\b|r\.)"
+)
 _FORMA_PRAWNA = (
     r"\b(?:sp\.\s*(?:z\s+o\.\s*o\.?(?:\s+sp\.\s*k\.?)?|[kjp]\.?)|s\.\s*a\.?"
     r"|spółk[aiąę]\s+(?:z\s+ograniczoną\s+odpowiedzialnością|akcyjn[ąa]|komandytow[ąa]|jawn[ąa]))"
@@ -216,10 +240,7 @@ def zbuduj_analizator(model="pl_core_news_lg"):
         context=["sygn", "sygnatura", "akt"]))
     a.registry.add_recognizer(PatternRecognizer(
         supported_entity="PL_ADRES", supported_language="pl",
-        patterns=[Pattern("ulica",
-            r"\b(?:ul\.|ulica|al\.|aleja|pl\.|plac|os\.|osiedle)\s+"
-            r"[^\W\d_][^\W\d_’-]*(?:(?:[ \t]+[^\W\d_][^\W\d_’-]*){0,4}"
-            r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)\d{1,4}[A-Za-z]?(?:/\d+)?(?![\w/-]))?", 0.6)]))
+        patterns=[Pattern("ulica", _ULICA, 0.6)]))
     # W polskich pismach etykieta rozróżnia telefon od daty i KRS od NIP-u.
     for typ, wzorzec in (
         ("PL_EMAIL", r"[\w.%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b"),
@@ -227,7 +248,7 @@ def zbuduj_analizator(model="pl_core_news_lg"):
          r"(?<=\b(?:tel\.?|telefonu?|fax|faks)(?:[ \t]*/[ \t]*(?:fax|faks))?[ \t]*:?[ \t]*)"
          r"(?:\+\d(?:[ \t()-]*\d){7,14}|\(?\d{2}\)?(?:[ \t-]*\d){7})(?![ \t-]*\d)"),
         ("PL_KRS", r"(?<=\bKRS[ \t]*[:.]?[ \t]*(?:\n[ \t]*)?)\d{10}\b"),
-        ("PL_KOD_POCZTOWY", r"(?<![\w-])\d{2}-\d{3}(?![\w-])"),
+        ("PL_KOD_POCZTOWY", _KOD_POCZTOWY),
         ("PL_KLIENT", r"(?<=\b(?:nr|numer)[ \t]+klienta[ \t]*:?[ \t]*(?:\n[ \t]*)?)\d+\b"),
         ("PL_TRANSAKCJA", _NUMER_TRANSAKCJI),
         ("PL_NUMER_SPRAWY", _NUMER_SPRAWY),
@@ -235,9 +256,11 @@ def zbuduj_analizator(model="pl_core_news_lg"):
         ("PL_BZP", _BZP),
         ("PL_NIP", rf"(?m)(?<=^[ \t]*{_MIASTO}\s*/\s*|\bNIP\s*:?\s*)\d{{10}}\b"),
         ("PL_MIEJSCOWOSC",
-         rf"(?m)(?<=^[ \t]*miejscowość[ \t]*:[ \t]*|\b\d{{2}}-\d{{3}}\s+)"
-         rf"{_MIASTO}(?=[ \t]*(?:[,;/]|$))"
-         rf"|(?<=^[ \t]*){_MIASTO}(?=[ \t]*,[ \t]*(?:dnia\s+)?\d)"
+         rf"(?m)(?<=^[ \t]*miejscowość[ \t]*:[ \t]*){_MIASTO}(?=[ \t]*(?:[,;/]|\r?$))"
+         rf"|(?<={_KOD}[ \t]+){_MIASTO_PO_KODZIE}"
+         rf"|(?<={_KOD}{_ODSTEP_W_ADRESIE}){_MIASTO_W_NOWYM_WIERSZU}"
+         rf"|(?<={_PRZED_MIASTEM_W_ADRESIE}){_MIASTO}(?=[ \t]*,{_ODSTEP}{_KOD})"
+         rf"|(?<=^[ \t]*){_MIASTO}(?=[ \t]*,[ \t]*(?:dnia\s+)?{_DATA_PISMA})"
          rf"|(?<=^[ \t]*){_MIASTO}(?=\s*/\s*\d{{10}}\b)"),
         ("PL_TYTUL_ZAMOWIENIA", _TYTUL_ZAMOWIENIA),
         ("PL_PODPIS",

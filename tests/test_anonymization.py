@@ -89,6 +89,48 @@ class RulesTest(unittest.TestCase):
         send.assert_not_called()
         self.assertEqual(mapping[text], value)
 
+    def test_numeric_ranges_are_not_postal_addresses(self):
+        for source in (
+            "zespół liczy 10-100 osób", "Pozycje 10-100", "Cena: 10-100 PLN",
+            "Pozycje 10-100\nRazem: 123 zł", "10-100\nWartość, 12 000 zł",
+            "Pozycje 10-100\nLiczba pozycji: 12",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.mask(source)[0], source)
+
+    def test_postal_code_requires_an_address_clue(self):
+        for source in (
+            "01-999 Testowo", "01-999\nZielone Miasto", "Kod pocztowy:\n01-999",
+            "ul. Testowa 4, 01-999", "ul. Testowa 4\n01-999", "01-999, ul. Testowa 4",
+        ):
+            with self.subTest(source=source):
+                text, mapping = self.mask(source)
+                self.assertEqual(mapping["[KOD_POCZTOWY_1]"], "01-999")
+                self.assertNotIn("01-999", text)
+
+    def test_postal_address_preserves_order_and_line_breaks(self):
+        for source, expected in (
+            ("Adres: Testowo, 01-999", "Adres: [ADRES_1], [KOD_POCZTOWY_1]"),
+            ("ul. Testowa 4, Testowo, 01-999", "[ULICA_1], [ADRES_1], [KOD_POCZTOWY_1]"),
+            ("01-999\r\nTestowo\r\n", "[KOD_POCZTOWY_1]\r\n[ADRES_1]\r\n"),
+            ("01-999 Testowo ul. Testowa 4", "[KOD_POCZTOWY_1] [ADRES_1] [ULICA_1]"),
+            ("Dostawa do 01-999 Testowo w piątek", "Dostawa do [KOD_POCZTOWY_1] [ADRES_1] w piątek"),
+            ("01-999 Testowo nad Rzeką", "[KOD_POCZTOWY_1] [ADRES_1]"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.mask(source)[0], expected)
+
+    def test_amount_is_not_a_place_and_date(self):
+        source = "Wartość, 12 000 zł"
+        self.assertEqual(self.mask(source)[0], source)
+
+    def test_place_before_a_date_is_still_masked(self):
+        for date in ("1 stycznia 2099 r.", "dnia 01.02.2099", "01.02.2099r.", "2099-02-01"):
+            with self.subTest(date=date):
+                text, mapping = self.mask(f"Testowo, {date}")
+                self.assertEqual(text, f"[ADRES_1], {date}")
+                self.assertEqual(mapping["[ADRES_1]"], "Testowo")
+
     def test_house_number_on_next_line(self):
         for line_break in ("\n", "\r\n  "):
             with self.subTest(line_break=line_break):
