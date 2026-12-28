@@ -72,7 +72,7 @@ Flagi: `--mapa` (plik mapy do odwrócenia), `--model` (spaCy lg/md/sm), `--prog`
 streamlit run ui.py
 ```
 
-> Ścieżka do Tesseracta: ustaw `TESSERACT_CMD` (env), albo zostaw domyślną (Windows). Na Linux/macOS `tesseract` w PATH wystarcza.
+Zmienna środowiskowa `TESSERACT_CMD` przyjmuje ścieżkę do programu lub nazwę polecenia dostępnego w `PATH`. Jeśli jej nie ustawisz, program sprawdzi typową lokalizację instalacji w Windows, a następnie użyje `tesseract` z `PATH`. Pusta lub błędna wartość powoduje błąd dopiero przy próbie OCR. Pliki z samym tekstem można nadal odczytać.
 
 ## Testy
 

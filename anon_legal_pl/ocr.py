@@ -9,14 +9,30 @@ Zależności: pip install "PyMuPDF>=1.24.3"  (PDF natywny — wystarczy)
             pip install pytesseract pillow  + Tesseract z danymi 'pol' i 'osd' (skany)
 
 """
-import os, io, sys
+import io
+import os
+import shutil
+import sys
 
-# Ścieżka do Tesseracta: env TESSERACT_CMD ma priorytet; w innym razie typowa
-# instalacja na Windows (Linux/macOS zwykle mają `tesseract` w PATH — wtedy
-# pytesseract znajdzie go sam i ta ścieżka nie jest używana).
-_TESS_CMD = os.environ.get("TESSERACT_CMD") or r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+_TESS_WINDOWS = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
+
+def _polecenie_tesseract():
+    """Sprawdź konfigurację dopiero wtedy, gdy strona wymaga OCR."""
+    ustawienie = os.environ.get("TESSERACT_CMD")
+    if ustawienie is None:
+        return shutil.which(_TESS_WINDOWS) or "tesseract"
+    polecenie = shutil.which(ustawienie)
+    if not polecenie:
+        raise RuntimeError(
+            "Nieprawidłowe TESSERACT_CMD. Podaj ścieżkę do pliku wykonywalnego "
+            "lub nazwę polecenia dostępnego w PATH."
+        )
+    return polecenie
+
 
 def _ocr_strony(page, dpi):
+    polecenie = _polecenie_tesseract()
     try:
         import pytesseract
         from PIL import Image
@@ -25,8 +41,7 @@ def _ocr_strony(page, dpi):
             "Strona jest skanem i wymaga OCR, ale brakuje pytesseract/Pillow. "
             "Zainstaluj: pip install pytesseract pillow"
         ) from e
-    if os.path.exists(_TESS_CMD):
-        pytesseract.pytesseract.tesseract_cmd = _TESS_CMD
+    pytesseract.pytesseract.tesseract_cmd = polecenie
 
     try:
         pix = page.get_pixmap(dpi=dpi)
