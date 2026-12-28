@@ -16,7 +16,7 @@ Presidio daje framework wykrywania PII; tutaj jest **dostrojony pod polskie akta
 - ⚖️ **Wzorce prawnicze** — sygnatura akt, numer umowy, IBAN, obok osób/adresów/podmiotów.
 - 🧠 **spaCy NER** (`pl_core_news_lg`) — łapie nazwiska i adresy **w odmianie**.
 - 🇵🇱 **Opcjonalny drugi przebieg LLM** — [Bielik](https://huggingface.co/speakleash) (polski model) lokalnie przez **Ollamę**, dopina osoby/adresy, których NER nie złapał.
-- 📄 **OCR wbudowany** — PDF z warstwą tekstową czytany wprost (PyMuPDF), skany przez Tesseract (`pol`), z auto-korektą orientacji (OSD).
+- 📄 **OCR wbudowany** — strony z samym tekstem czyta PyMuPDF. Skany i strony łączące tekst z obrazami rozpoznaje Tesseract (`pol`) z automatyczną korektą orientacji (OSD).
 - 🔁 **Pseudonimizacja odwracalna** — spójne tagi (`[OSOBA_1]`, `[PESEL_1]`…) + mapa `tag → oryginał`, dzięki czemu odpowiedź modelu zmapujesz z powrotem na realne dane.
 
 ---
@@ -64,6 +64,7 @@ Rachunki krajowe mogą występować z prefiksem `PL` albo bez niego, również z
 python anonimizuj.py akta.docx wynik.txt
 python anonimizuj.py akta.txt  wynik.txt --bielik SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M
 python ocr.py skan.pdf akta.txt            # PDF/skan → tekst (OCR offline)
+python ocr.py --wymus-ocr akta.pdf akta.txt
 ```
 Flagi: `--mapa` (plik mapy do odwrócenia), `--model` (spaCy lg/md/sm), `--prog` (próg pewności recall vs szum), `--bielik` (model Ollama).
 
@@ -71,6 +72,16 @@ Flagi: `--mapa` (plik mapy do odwrócenia), `--model` (spaCy lg/md/sm), `--prog`
 ```bash
 streamlit run ui.py
 ```
+
+### Odczyt PDF
+
+Domyślnie nawet krótki podpis na stronie bez obrazów jest odczytywany bez OCR. Parametr `prog_tekstu` funkcji `pdf_na_tekst` ma teraz wartość domyślną `1`. Można go zwiększyć, aby kierować do OCR także strony z krótszą warstwą tekstową.
+
+Strony bez tekstu oraz strony zawierające obrazy przechodzą przez OCR w całości. Dotyczy to także stron z logo, więc odczyt może potrwać dłużej. Na stronach mieszanych program dołącza na początku wyniku wiersze z warstwy tekstowej, których nie odnalazł w OCR. Różnice w pisowni lub podziałach wierszy mogą powodować powtórzenia.
+
+Porównaj wynik z oryginałem, szczególnie numery identyfikacyjne i adresy e-mail. Jeśli OCR wstawi dodatkowy znak między cyfry lub błędnie odczyta `@`, reguły mogą pominąć te dane przy maskowaniu.
+
+Aby pominąć warstwę tekstową w całym pliku, użyj `pdf_na_tekst("akta.pdf", wymus_ocr=True)`, flagi `--wymus-ocr` w `ocr.py` lub opcji „Wymuś OCR wszystkich stron PDF” w UI. Program odczytuje treść do tekstu. Oryginalny PDF pozostaje bez zmian.
 
 Zmienna środowiskowa `TESSERACT_CMD` przyjmuje ścieżkę do programu lub nazwę polecenia dostępnego w `PATH`. Jeśli jej nie ustawisz, program sprawdzi typową lokalizację instalacji w Windows, a następnie użyje `tesseract` z `PATH`. Pusta lub błędna wartość powoduje błąd dopiero przy próbie OCR. Pliki z samym tekstem można nadal odczytać.
 

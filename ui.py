@@ -46,6 +46,7 @@ with st.sidebar:
     if uzyj_bielika:
         bielik_model = st.text_input("Model Ollama",
                                      "SpeakLeash/bielik-11b-v2.3-instruct:Q4_K_M")
+    wymus_ocr = PDF_OK and st.checkbox("Wymuś OCR wszystkich stron PDF", value=False)
     if not PDF_OK:
         st.info('Aby wczytywać PDF-y, zainstaluj pakiet poleceniem pip install "PyMuPDF>=1.24.3".')
 
@@ -68,7 +69,7 @@ if pliki and st.button("Anonimizuj", type="primary"):
         tekst, blad = None, None
         try:
             with st.spinner(f"Czytam: {plik.name}…"):
-                tekst = pdf_na_tekst(tmp) if suf == ".pdf" else wczytaj(tmp)
+                tekst = pdf_na_tekst(tmp, wymus_ocr=wymus_ocr) if suf == ".pdf" else wczytaj(tmp)
         except RuntimeError as e:
             blad = str(e)
         finally:
