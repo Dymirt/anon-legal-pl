@@ -2,7 +2,8 @@
 Lokalna ekstrakcja tekstu z PDF przez funkcję pdf_na_tekst().
 
 Strona z samym tekstem    -> odczyt przez PyMuPDF, także dla krótkich podpisów.
-Skan lub strona mieszana  -> OCR całej strony przez Tesseract (język polski).
+Strona mieszana           -> tekst natywny i OCR dużych obszarów obrazów.
+Skan bez tekstu           -> OCR całej strony przez Tesseract (język polski).
 Skan obrócony             -> auto-wykrycie orientacji (OSD) i obrót przed OCR.
 
 Zależności: pip install "PyMuPDF>=1.24.3"  (PDF natywny — wystarczy)
@@ -13,9 +14,15 @@ import io
 import os
 import shutil
 import sys
+import warnings
 from collections import Counter
 
 _TESS_WINDOWS = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+_MIN_UDZIAL_OBRAZU = 0.02
+
+
+class OstrzezenieOCR(RuntimeWarning):
+    """Odczytano warstwę tekstową, ale OCR obrazu się nie powiódł."""
 
 
 def _polecenie_tesseract():
@@ -32,7 +39,7 @@ def _polecenie_tesseract():
     return polecenie
 
 
-def _ocr_strony(page, dpi):
+def _ocr_strony(page, dpi, *, clip=None):
     polecenie = _polecenie_tesseract()
     try:
         import pytesseract
@@ -45,7 +52,7 @@ def _ocr_strony(page, dpi):
     pytesseract.pytesseract.tesseract_cmd = polecenie
 
     try:
-        pix = page.get_pixmap(dpi=dpi)
+        pix = page.get_pixmap(dpi=dpi, clip=clip)
         img = Image.open(io.BytesIO(pix.tobytes("png")))
     except Exception as e:
         raise RuntimeError("Nie udało się wyrenderować strony PDF do obrazu dla OCR.") from e
@@ -68,24 +75,38 @@ def _ocr_strony(page, dpi):
 
 
 def _tekst_mieszany(tekst, odczyt):
-    """Zachowaj wiersze z warstwy tekstowej, które pominął OCR całej strony."""
+    """Do oryginalnego tekstu dopisz tylko wiersze brakujące w warstwie tekstowej."""
     if not odczyt.strip() or tekst.split() == odczyt.split():
         return tekst
-    rozpoznane = Counter(" ".join(w.split()) for w in odczyt.splitlines())
-    brakujace = []
-    for wiersz in tekst.splitlines():
+    natywne = Counter(" ".join(w.split()) for w in tekst.splitlines())
+    wynik = [tekst]
+    for wiersz in odczyt.splitlines():
         klucz = " ".join(wiersz.split())
-        if rozpoznane[klucz]:
-            rozpoznane[klucz] -= 1
+        if natywne[klucz]:
+            natywne[klucz] -= 1
         elif klucz:
-            brakujace.append(wiersz)
-    return "\n".join([*brakujace, odczyt])
+            wynik.append(wiersz)
+    return "\n".join(wynik)
+
+
+def _obszary_obrazow(page):
+    """Pomiń drobne elementy graficzne i wielokrotne rysowanie tego samego obszaru."""
+    import pymupdf
+
+    granica = page.rect.get_area() * _MIN_UDZIAL_OBRAZU
+    obszary = set()
+    for obraz in page.get_image_info():
+        # get_image_info zwraca współrzędne sprzed obrotu, get_pixmap używa obróconej strony.
+        obszar = (pymupdf.Rect(obraz["bbox"]) * page.rotation_matrix) & page.rect
+        if not obszar.is_empty and obszar.get_area() >= granica:
+            obszary.add(tuple(obszar))
+    return sorted(obszary, key=lambda r: (r[1], r[0], r[3], r[2]))
 
 
 def pdf_na_tekst(path, dpi=300, prog_tekstu=1, *, wymus_ocr=False):
-    """Czytaj tekst natywny lub wykonaj OCR strony z obrazami albo bez tekstu.
+    """Odczytaj tekst natywny i uzupełnij go o tekst z obrazów.
 
-    prog_tekstu ustala minimalną liczbę znaków dla stron bez obrazów.
+    prog_tekstu ustala minimalną liczbę znaków, poniżej której OCR obejmuje całą stronę.
     wymus_ocr pomija warstwę tekstową na każdej stronie.
     """
     try:
@@ -96,14 +117,24 @@ def pdf_na_tekst(path, dpi=300, prog_tekstu=1, *, wymus_ocr=False):
     with pymupdf.open(path) as doc:
         for i, page in enumerate(doc, 1):
             tekst = "" if wymus_ocr else page.get_text().strip()
-            # get_image_info obejmuje również obrazy osadzone bezpośrednio w strumieniu strony.
-            ma_obrazy = not wymus_ocr and bool(page.get_image_info())
-            if wymus_ocr or ma_obrazy or len(tekst) < prog_tekstu:
-                odczyt = _ocr_strony(page, dpi)
-                czesci.append(_tekst_mieszany(tekst, odczyt) if ma_obrazy and tekst else odczyt)
-                tryb = "OCR" if odczyt.strip() else "OCR (nie rozpoznano tekstu)"
+            if not tekst or len(tekst) < prog_tekstu:
+                tekst = _ocr_strony(page, dpi)
+                tryb = "OCR" if tekst.strip() else "OCR (nie rozpoznano tekstu)"
             else:
-                czesci.append(tekst)
-                tryb = "warstwa tekstowa"
+                obszary = _obszary_obrazow(page)
+                odczyty = []
+                for nr, obszar in enumerate(obszary, 1):
+                    try:
+                        odczyty.append(_ocr_strony(page, dpi, clip=obszar))
+                    except RuntimeError as blad:
+                        warnings.warn(
+                            f"Strona {i}, obraz {nr}. Nie odczytano treści obrazu. "
+                            f"Zachowano warstwę tekstową. {blad}",
+                            OstrzezenieOCR, stacklevel=2,
+                        )
+                if odczyty:
+                    tekst = _tekst_mieszany(tekst, "\n".join(odczyty))
+                tryb = "warstwa tekstowa + OCR obrazów" if odczyty else "warstwa tekstowa"
+            czesci.append(tekst)
             print(f"strona {i}/{len(doc)}: {tryb}", file=sys.stderr)
     return "\n\n".join(czesci)

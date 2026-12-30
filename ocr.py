@@ -5,7 +5,8 @@ ocr.py — LOKALNA ekstrakcja tekstu z PDF do .txt, oraz funkcja pdf_na_tekst()
 do użycia z ui.py. 100% offline.
 
 Strona z samym tekstem    -> odczyt przez PyMuPDF.
-Skan lub strona mieszana  -> OCR przez Tesseract (język polski).
+Strona mieszana           -> tekst natywny i OCR dużych obszarów obrazów.
+Skan bez tekstu           -> OCR całej strony przez Tesseract (język polski).
 Skan obrócony             -> auto-wykrycie orientacji (OSD) i obrót przed OCR.
 
 Zależności: pip install "PyMuPDF>=1.24.3"  (PDF natywny — wystarczy)

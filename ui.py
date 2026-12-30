@@ -11,12 +11,13 @@ Uruchomienie (w aktywnym venv, w folderze ze skryptami):
   streamlit run ui.py
 """
 import os, json, tempfile
+import warnings
 from importlib.util import find_spec
 import streamlit as st
 from anon_legal_pl.anonimizuj import liczba_podstawien, pseudonimizuj, zbuduj_analizator
 from anonimizuj import bielik_dopnij, wczytaj
 
-from anon_legal_pl.ocr import pdf_na_tekst
+from anon_legal_pl.ocr import OstrzezenieOCR, pdf_na_tekst
 
 PDF_OK = find_spec("pymupdf") is not None
 
@@ -67,9 +68,19 @@ if pliki and st.button("Anonimizuj", type="primary"):
         with tempfile.NamedTemporaryFile(delete=False, suffix=suf) as tf:
             tf.write(plik.getvalue()); tmp = tf.name
         tekst, blad = None, None
+        status = "OK"
         try:
             with st.spinner(f"Czytam: {plik.name}…"):
-                tekst = pdf_na_tekst(tmp, wymus_ocr=wymus_ocr) if suf == ".pdf" else wczytaj(tmp)
+                if suf == ".pdf":
+                    with warnings.catch_warnings(record=True) as ostrzezenia:
+                        warnings.simplefilter("always", OstrzezenieOCR)
+                        tekst = pdf_na_tekst(tmp, wymus_ocr=wymus_ocr)
+                    for wpis in ostrzezenia:
+                        if issubclass(wpis.category, OstrzezenieOCR):
+                            status = "Niepełny OCR"
+                            st.warning(f"{plik.name} — {wpis.message}")
+                else:
+                    tekst = wczytaj(tmp)
         except RuntimeError as e:
             blad = str(e)
         finally:
@@ -91,7 +102,7 @@ if pliki and st.button("Anonimizuj", type="primary"):
             with open(os.path.join(out_dir, f"{stem}_mapa.json"), "w", encoding="utf-8") as f:
                 json.dump(mapa, f, ensure_ascii=False, indent=2)
 
-        podsumowanie.append({"plik": plik.name, "status": "OK",
+        podsumowanie.append({"plik": plik.name, "status": status,
                              "fragmentów": n, "zapisano": sciezka_txt})
         with st.expander(f"Podgląd: {plik.name}  —  wykryto {n}"):
             c1, c2 = st.columns(2)

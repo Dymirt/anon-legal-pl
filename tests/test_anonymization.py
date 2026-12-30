@@ -97,6 +97,27 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(text.count("11.1.3.1"), 3)
         self.assertIn("Adres IP: [IP_ADDRESS_1].", text)
 
+    def test_ip_in_a_heading_needs_an_exact_section_reference_to_stay_visible(self):
+        for source in (
+            "IP routera:\n10.20.30.40\nOpis połączenia",
+            "10.20.30.40 opis serwera",
+            "Adres serwera to\n10.20.30.40. Połączenie odrzucono.",
+            "Zgodnie z pkt 10.20.30. Dane: 10.20.30.40. połączenie odrzucono.",
+            "Zobacz pkt 10.20.30.41.\n10.20.30.40\nTytuł ogłoszenia",
+        ):
+            with self.subTest(source=source):
+                text, mapping = self.mask(source)
+                self.assertNotIn("10.20.30.40", text)
+                self.assertEqual(mapping["[IP_ADDRESS_1]"], "10.20.30.40")
+
+    def test_explicit_ip_context_overrides_a_matching_section_reference(self):
+        text, _ = self.mask(
+            "Zobacz pkt 11.1.3.1.\nIP routera:\n11.1.3.1\nOpis połączenia\n"
+            "Adres serwera to\n11.1.3.1. Połączenie odrzucono.\n11.1.3.1 opis serwera"
+        )
+        self.assertIn("pkt 11.1.3.1.", text)
+        self.assertEqual(text.count("[IP_ADDRESS_1]"), 3)
+
     def test_builtin_presidio_categories_for_polish(self):
         for label, entity, value in (
             ("Rachunek", "IBAN_CODE", "DE89 3704 0044 0532 0130 00"),
@@ -166,6 +187,21 @@ class RulesTest(unittest.TestCase):
                 text, mapping = self.mask(f"ul. Kwiatowa{line_break}12A/3")
                 self.assertEqual(text, f"[ULICA_1]{line_break}[ULICA_2]")
                 self.assertEqual(mapping["[ULICA_2]"], "12A/3")
+
+    def test_entire_house_number_is_masked(self):
+        for source in (
+            "ul. Kwiatowa 12-14", "ul. Kwiatowa 12/3A", "ul. Kwiatowa\u00a012",
+            "os. B2 10", "ul. Nowe\u00a0Ogrody 12A–14B/3C",
+        ):
+            with self.subTest(source=source):
+                text, mapping = self.mask(source)
+                self.assertEqual(text, "[ULICA_1]")
+                self.assertEqual(mapping["[ULICA_1]"], source)
+
+    def test_postal_code_after_a_street_is_not_a_house_number_range(self):
+        text, mapping = self.mask("ul. Kwiatowa\n01-999 Testowo")
+        self.assertEqual(text, "[ULICA_1]\n[KOD_POCZTOWY_1] [ADRES_1]")
+        self.assertEqual(mapping["[KOD_POCZTOWY_1]"], "01-999")
 
     def test_overlapping_registration_and_account(self):
         account = "12 1111 2222 3333 4444 5555 6666"
@@ -296,6 +332,21 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(mapping["[NR_SPRAWY_2]"], "TEST.001.2099")
         self.assertIn("[NR_TED_1]\n[NR_TED_2]", text)
         self.assertIn("[NR_BZP_1]\n[NR_BZP_2]", text)
+
+    def test_long_table_padding_preserves_all_labelled_matches(self):
+        fields = (
+            ("TED", "9398-2099", "NR_TED"),
+            ("Numer transakcji", "TEST-000001-01", "NR_TRANSAKCJI"),
+            ("Numer wewnętrzny", "TEST-001.01", "NR_SPRAWY"),
+            ("Nr wpisu", "TEST/Adw/0001", "NR_WPISU"),
+        )
+        for separator in (" " * 4000, " " * 1000 + ":\n" + " " * 4000):
+            with self.subTest(colon=":" in separator):
+                source = "\n".join(label + separator + value for label, value, _ in fields)
+                text, mapping = self.mask(source)
+                for _, value, tag in fields:
+                    self.assertEqual(mapping[f"[{tag}_1]"], value)
+                    self.assertNotIn(value, text)
 
     def test_short_ted_number_and_dates(self):
         dates = "01-02-2099, 2099-02-01, 02-2099, 2098–2099"

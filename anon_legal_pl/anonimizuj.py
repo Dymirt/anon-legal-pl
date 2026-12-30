@@ -43,12 +43,15 @@ from presidio_analyzer.predefined_recognizers import EmailRecognizer
 from tldextract import TLDExtract
 
 _ODSTEP = r"[^\S\r\n]*(?:\r?\n[^\S\r\n]*)?"
+# Bez dwukropka odstęp ma tylko jedno dopasowanie. Przed sprawdzeniem etykiety
+# wstecz sprawdzamy też pierwszy znak wartości, aby pomijać spacje z tabel PDF.
+_SEPARATOR_POLA = rf"{_ODSTEP}(?::{_ODSTEP})?"
 _DYZYWIZ = r"[-‐‑–]"
 _ETYKIETA_RACHUNKU = (
     r"(?:(?:nr\.?|numer)\s+(?:rachunku|konta)|z\s+rachunku|na\s+rachunek|rachunek(?:\s+(?:źródłowy|docelowy|bankowy|"
     r"nadawcy|odbiorcy|płatnika|beneficjenta|zleceniodawcy|obciążany|uznawany))?)"
 )
-_PO_ETYKIECIE_RACHUNKU = rf"(?<=\b{_ETYKIETA_RACHUNKU}{_ODSTEP}:?{_ODSTEP})"
+_PO_ETYKIECIE_RACHUNKU = rf"(?=PL|\d)(?<=\b{_ETYKIETA_RACHUNKU}{_SEPARATOR_POLA})"
 _NRB = rf"\d{{2}}(?:{_ODSTEP}\d{{4}}){{6}}(?!\w)"
 _IBAN_PL = (
     rf"(?<!\w)(?:PL{_ODSTEP}|{_PO_ETYKIECIE_RACHUNKU}){_NRB}"
@@ -58,11 +61,11 @@ _IBAN_PL = (
 _PRZED_NUMEREM_TED = (
     r"\b(?:(?:numer\s+ogłoszenia\s+)?TED(?:\s+nr\.?)?|numer\s+publikacji\s+ogłoszenia"
     r"|(?:numer\s+)?ogłoszenia\s+w\s+Dzienniku\s+Urzędowym\s+(?:UE|Unii\s+Europejskiej))"
-    rf"(?=[\s:]){_ODSTEP}:?{_ODSTEP}"
+    rf"(?=[\s:]){_SEPARATOR_POLA}"
 )
 # Krótkie numery bez zer wiodących mogą przypominać miesiąc i rok lub zakres lat.
 _TED = (
-    rf"(?<![\w/-])(?:\d{{6,8}}{_DYZYWIZ}20\d{{2}}"
+    rf"(?=\d)(?<![\w/-])(?:\d{{6,8}}{_DYZYWIZ}20\d{{2}}"
     rf"|(?<={_PRZED_NUMEREM_TED})[1-9]\d{{0,4}}{_DYZYWIZ}20\d{{2}}"
     rf"|20\d{{2}}\s*/\s*S\s*\d{{1,3}}\s*{_DYZYWIZ}\s*\d{{1,8}})(?![\w/-])"
 )
@@ -79,23 +82,27 @@ _NUMER_SPRAWY = (
     r"(?:\.[A-Z]{1,6})?(?![\w/@-]|\.[A-Z0-9])"
     r"|(?<![\w./@-])(?-i:[A-Z]{2,12}(?:/[A-Z]{1,10}){0,2})/\d{1,8}/20\d{2}"
     r"(?![\w/@-]|\.[A-Z0-9])"
-    rf"|(?<=\b{_ETYKIETA_SPRAWY}\s*:?\s*){_KOD_SPRAWY}(?![\w/-])"
+    rf"|(?=[A-Z])(?<=\b{_ETYKIETA_SPRAWY}\s*(?::\s*)?){_KOD_SPRAWY}(?![\w/-])"
 )
 _ETYKIETA_TRANSAKCJI = r"(?:nr\.?|numer|identyfikator)\s+(?:transakcji(?:\s+operacji)?|operacji(?:\s+bankowej)?)"
 _NUMER_TRANSAKCJI = (
     r"\bCEN\d{13}\b"
-    rf"|(?<=\b{_ETYKIETA_TRANSAKCJI}\b{_ODSTEP}:?{_ODSTEP})"
+    rf"|(?=[A-Z0-9])(?<=\b{_ETYKIETA_TRANSAKCJI}\b{_SEPARATOR_POLA})"
     r"(?!(?:\d{4}[./-]\d{2}[./-]\d{2}|\d{2}[./-]\d{2}[./-]\d{4})(?![\w/-]))"
     r"(?=(?:[A-Z]+[._/-])*[A-Z]*\d)[A-Z0-9](?:[A-Z0-9]|[._/-](?=[A-Z0-9])){5,}(?![\w/-])"
 )
 _SLOWO_PROPRIUM = r"(?-i:[A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]*(?:[-’'][A-ZĄĆĘŁŃÓŚŹŻ][^\W\d_]*)*)"
 _MIASTO = rf"{_SLOWO_PROPRIUM}(?:[ \t]+(?:(?:nad|pod|w)[ \t]+)?{_SLOWO_PROPRIUM}){{0,3}}"
-_ULICA = (
-    r"\b(?:ul\.|ulica|al\.|aleja|pl\.|plac|os\.|osiedle)\s+"
-    r"[^\W\d_][^\W\d_’-]*(?:(?:[ \t]+[^\W\d_][^\W\d_’-]*){0,4}"
-    r"(?:[ \t]+|[ \t]*\r?\n[ \t]*)\d{1,4}[A-Za-z]?(?:/\d+)?(?![\w/-]))?"
-)
 _KOD = r"(?<![\w-])\d{2}-\d{3}(?![\w-])"
+_CZLON_ULICY = r"[^\W\d_][^\W_]*(?:[-’'][^\W_]+)*"
+_NUMER_DOMU = (
+    rf"(?!{_KOD}\s+{_SLOWO_PROPRIUM})\d{{1,4}}[a-z]?(?:{_DYZYWIZ}\d{{1,4}}[a-z]?)?"
+    rf"(?:/\d+[a-z]?)?(?![\w/]|{_DYZYWIZ})"
+)
+_ULICA = (
+    rf"\b(?:ul\.|ulica|al\.|aleja|pl\.|plac|os\.|osiedle)\s+{_CZLON_ULICY}"
+    rf"(?:(?:[^\S\r\n]+{_CZLON_ULICY}){{0,4}}(?=\s){_ODSTEP}{_NUMER_DOMU})?"
+)
 _ODSTEP_W_ADRESIE = rf"(?:[ \t]*,)?{_ODSTEP}"
 _PRZED_MIASTEM_W_ADRESIE = rf"(?:\badres[ \t]*:{_ODSTEP}|{_ULICA}{_ODSTEP_W_ADRESIE})"
 # Po zakresie liczb może stać jednostka lub nagłówek następnego wiersza tabeli.
@@ -126,7 +133,7 @@ _TYTUL_DOKUMENTU = (
     r"|potwierdzenie(?:[ \t]+(?:wykonania|realizacji|zlecenia))?[ \t]+przelewu"
     r"|odwołanie"
 )
-_KONIEC_NAGLOWKA = r"[ \t]*:?[ \t]*(?=\r?\n|\Z)"
+_KONIEC_NAGLOWKA = r"[ \t]*(?::[ \t]*)?(?=\r?\n|\Z)"
 _SLOWO_FIRMY = (
     rf"(?!(?:{_ROLE}|adres|KRS|NIP|REGON|nr|numer|tytuł|zakres)\b)"
     rf"(?!(?:{_TYTUL_DOKUMENTU}){_KONIEC_NAGLOWKA}){_SLOWO_PROPRIUM}"
@@ -156,12 +163,12 @@ _ZNAK_TYTULU_CYTOWANEGO = r'[^„“”«»"\r\n]'
 _KONTYNUACJA_TYTULU = r'\r?\n(?![ \t]*(?:\r?$|[^„“”«»":\r\n]{1,45}:))'
 _TYTUL_ZAMOWIENIA = (
     r"(?m)(?<=\b(?:pn\.|pod\s+nazwą|postępowani[aeu]|zamówieni[aeu]|tytuł\s+zamówienia)"
-    r'\s*:?\s*[„“«"])'
+    r'\s*(?::\s*)?[„“«"])'
     rf'(?:(?:{_ZNAK_TYTULU_CYTOWANEGO}|{_KONTYNUACJA_TYTULU}){{1,500}}(?=[“”»"])'
     rf'|{_ZNAK_TYTULU_CYTOWANEGO}+(?=\r?$))'
-    r"|(?<=^[ \t]*tytuł[ \t]*:[ \t]*)[^\r\n]+"
+    r"|(?<=^[ \t]*tytuł[ \t]*:)[^\r\n]+"
     r"(?:\r?\n(?![ \t]*[^\r\n:]{1,45}:)[^\r\n]+){0,3}?(?=\r?\n[ \t]*opis[ \t]*:)"
-    r'|(?<=^[ \t]*tytuł zamówienia[ \t]*:[ \t]*)(?![ \t]*[„“«"])[^\r\n]+'
+    r'|(?<=^[ \t]*tytuł zamówienia[ \t]*:)(?![ \t]*[„“«"])[^\r\n]+'
     r"(?:\r?\n(?![ \t]*(?:nr\b|numer\b|[^\r\n:]{1,45}:|$))[^\r\n]+){0,3}"
     r"|(?<=^[ \t]*postępowanie[ \t]*\r?\n)(?-i:[A-ZĄĆĘŁŃÓŚŹŻ])[^\r\n]+"
     r"(?:\r?\n(?![ \t]*(?:nr\b|numer\b|[^\r\n:]{1,45}:|$))[^\r\n]+){0,3}?"
@@ -245,16 +252,16 @@ def zbuduj_analizator(model="pl_core_news_lg"):
     for typ, wzorzec in (
         ("PL_EMAIL", r"[\w.%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b"),
         ("PL_TELEFON",
-         r"(?<=\b(?:tel\.?|telefonu?|fax|faks)(?:[ \t]*/[ \t]*(?:fax|faks))?[ \t]*:?[ \t]*)"
+         r"(?=[+(\d])(?<=\b(?:tel\.?|telefonu?|fax|faks)(?:[ \t]*/[ \t]*(?:fax|faks))?[ \t]*(?::[ \t]*)?)"
          r"(?:\+\d(?:[ \t()-]*\d){7,14}|\(?\d{2}\)?(?:[ \t-]*\d){7})(?![ \t-]*\d)"),
-        ("PL_KRS", r"(?<=\bKRS[ \t]*[:.]?[ \t]*(?:\n[ \t]*)?)\d{10}\b"),
+        ("PL_KRS", rf"(?=\d)(?<=\bKRS(?:[ \t]*[:.])?{_ODSTEP})\d{{10}}\b"),
         ("PL_KOD_POCZTOWY", _KOD_POCZTOWY),
-        ("PL_KLIENT", r"(?<=\b(?:nr|numer)[ \t]+klienta[ \t]*:?[ \t]*(?:\n[ \t]*)?)\d+\b"),
+        ("PL_KLIENT", rf"(?=\d)(?<=\b(?:nr|numer)[ \t]+klienta(?:[ \t]*:)?{_ODSTEP})\d+\b"),
         ("PL_TRANSAKCJA", _NUMER_TRANSAKCJI),
         ("PL_NUMER_SPRAWY", _NUMER_SPRAWY),
         ("PL_TED", _TED),
         ("PL_BZP", _BZP),
-        ("PL_NIP", rf"(?m)(?<=^[ \t]*{_MIASTO}\s*/\s*|\bNIP\s*:?\s*)\d{{10}}\b"),
+        ("PL_NIP", rf"(?m)(?=\d)(?<=^[ \t]*{_MIASTO}\s*/\s*|\bNIP\s*(?::\s*)?)\d{{10}}\b"),
         ("PL_MIEJSCOWOSC",
          rf"(?m)(?<=^[ \t]*miejscowość[ \t]*:[ \t]*){_MIASTO}(?=[ \t]*(?:[,;/]|\r?$))"
          rf"|(?<={_KOD}[ \t]+){_MIASTO_PO_KODZIE}"
@@ -267,8 +274,8 @@ def zbuduj_analizator(model="pl_core_news_lg"):
          rf"(?m)(?<=^[ \t]*){_SLOWO_PROPRIUM}(?:[ \t]+{_SLOWO_PROPRIUM}){{1,2}}"
          r"(?=\s*\r?\n[ \t]*(?:(?:wice)?prezes|członek)[ \t]+zarządu\b|\s*\r?\n[ \t]*prokurent\b)"),
         ("PL_WPIS_ZAWODOWY",
-         r"(?<=\b(?:nr\.?|numer)[ \t]+wpisu(?:[ \t]+na[ \t]+list[ęy]"
-         r"(?:[ \t]+(?:adwokatów|radców[ \t]+prawnych))?)?[ \t]*:?[ \t]*(?:\n[ \t]*)?)"
+         r"(?=[A-Z\d])(?<=\b(?:nr\.?|numer)[ \t]+wpisu(?:[ \t]+na[ \t]+list[ęy]"
+         rf"(?:[ \t]+(?:adwokatów|radców[ \t]+prawnych))?)?(?:[ \t]*:)?{_ODSTEP})"
          r"(?:[A-Z]{1,5}(?:[/-][A-Z]{1,5})*[ \t/-]*)?\d{2,}(?:[/-]\d+)?\b"),
         ("PL_FIRMA", _FIRMA),
     ):
@@ -298,7 +305,7 @@ _TYPY_NER = {"PERSON", "LOCATION", "ORGANIZATION"}
 _FORMY_PRAWNE = re.compile(_FORMA_PRAWNA, re.IGNORECASE)
 _FORMA_PRAWNA_NA_KONCU = re.compile(rf"{_FORMA_PRAWNA}\Z", re.IGNORECASE)
 _PELNA_NAZWA_JDG = re.compile(_NAZWA_JDG)
-_PRZED_NAZWA_JDG = re.compile(rf"\bpod\b{_ODSTEP}firmą[ \t]*:?{_ODSTEP}\Z", re.IGNORECASE)
+_PRZED_NAZWA_JDG = re.compile(rf"\bpod\b{_ODSTEP}firmą(?:[ \t]*:)?{_ODSTEP}\Z", re.IGNORECASE)
 _NUMER_WIERSZA_TABELI = re.compile(r"^[ \t]*\d{1,3}[.)]?[ \t]*\r?\n[ \t]*\Z", re.MULTILINE)
 _PO_NAZWIE_W_TABELI = re.compile(rf"[ \t]*\r?\n[ \t]*{_MIASTO}[ \t]*/{_ODSTEP}\d{{10}}\b")
 _SAMODZIELNY_PODMIOT = re.compile(
@@ -326,9 +333,12 @@ _NAGLOWKI = re.compile(
 )
 
 _NUMER_SEKCJI = r"\d{1,2}(?:\.\d{1,2}){1,5}"
+_URZADZENIE = r"(?:serwera|hosta|routera)"
 _NUMERACJA_SEKCJI = re.compile(
-    rf"\bIP(?:v[46])?(?:[ \t]+(?:serwera|hosta))?[ \t]*:?{_ODSTEP}(?P<adres_ip>{_NUMER_SEKCJI})(?!\w|\.\w)"
+    rf"\b(?:IP(?:v[46])?(?:[ \t]+{_URZADZENIE})?|adres[ \t]+{_URZADZENIE})"
+    rf"(?:[ \t]+to)?(?:[ \t]*:)?{_ODSTEP}(?P<adres_ip>{_NUMER_SEKCJI})(?!\w|\.\w)"
     rf"|\b(?:sekcj[aię]|rozdział(?:u)?|punkt(?:u)?|pkt\.?)[ \t]+(?P<odeslanie>{_NUMER_SEKCJI})(?!\w|\.\w)"
+    rf"|^[ \t]*(?P<opis_ip>{_NUMER_SEKCJI})(?=\.?\s+opis[ \t]+{_URZADZENIE}\b)"
     rf"|^[ \t]*(?P<naglowek>{_NUMER_SEKCJI})(?=\.[ \t]+(?-i:[A-ZĄĆĘŁŃÓŚŹŻ])"
     r"|\.?(?:[ \t]+|[ \t]*\r?\n[ \t]*)(?:tytuł|opis|przedmiot|nazwa|informacje|warunki|wymagania|zakres|część|treść)\b(?![ \t]*:))"
     rf"|(?:^|(?<=[,:;]))[ \t]*(?P<wyliczenie>{_NUMER_SEKCJI})\.(?=[ \t]+[^\W\d_])",
@@ -338,16 +348,15 @@ _NUMERACJA_SEKCJI = re.compile(
 
 def _numeracja_sekcji(tekst):
     trafienia = list(_NUMERACJA_SEKCJI.finditer(tekst))
-    znane = {m[m.lastgroup] for m in trafienia if m.lastgroup in {"odeslanie", "naglowek"}}
+    znane = {m["odeslanie"] for m in trafienia if m.lastgroup == "odeslanie"}
     zakresy = []
     for m in trafienia:
-        if m.lastgroup == "adres_ip":
+        if m.lastgroup in {"adres_ip", "opis_ip"}:
             continue
         numer = m[m.lastgroup]
-        # W środku zdania wymagaj odrębnego nagłówka lub odesłania do tego punktu albo jego rodzica.
-        if m.lastgroup == "wyliczenie" and numer not in znane and numer.rpartition(".")[0] not in znane:
-            continue
-        zakresy.append(m.span(m.lastgroup))
+        # W dłuższym numerze podpunktu Presidio wykrywa jako IP pierwsze cztery człony.
+        if numer in znane or ".".join(numer.split(".")[:4]) in znane:
+            zakresy.append(m.span(m.lastgroup))
     return zakresy
 
 

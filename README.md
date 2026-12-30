@@ -25,7 +25,7 @@ Presidio daje framework wykrywania PII; tutaj jest **dostosowany do polskich akt
 - ⚖️ **Wzorce prawnicze** — sygnatura akt, IBAN, obok osób/adresów/podmiotów.
 - 🧠 **spaCy NER** (`pl_core_news_lg`) — rozpoznaje nazwy osób i miejsc, także **w odmianie**, choć nie wszystkie.
 - 🇵🇱 **Opcjonalny drugi przebieg LLM** — [Bielik](https://huggingface.co/speakleash) (polski model) lokalnie przez **Ollamę**, dopina osoby/adresy, których NER nie złapał.
-- 📄 **OCR wbudowany** — strony z samym tekstem czyta PyMuPDF. Skany i strony łączące tekst z obrazami rozpoznaje Tesseract (`pol`) z automatyczną korektą orientacji (OSD).
+- 📄 **OCR wbudowany** — PyMuPDF odczytuje warstwę tekstową. Tesseract (`pol`) rozpoznaje skany i większe obrazy na stronach z tekstem, z automatyczną korektą orientacji (OSD).
 - 🔁 **Pseudonimizacja odwracalna** — spójne tagi (`[OSOBA_1]`, `[PESEL_1]`…) + mapa `tag → oryginał`, dzięki czemu odpowiedź modelu zmapujesz z powrotem na realne dane.
 
 ---
@@ -88,7 +88,9 @@ streamlit run ui.py
 
 Domyślnie nawet krótki podpis na stronie bez obrazów jest odczytywany bez OCR. Parametr `prog_tekstu` funkcji `pdf_na_tekst` ma teraz wartość domyślną `1`. Można go zwiększyć, aby kierować do OCR także strony z krótszą warstwą tekstową.
 
-Strony bez tekstu oraz strony zawierające obrazy przechodzą przez OCR w całości. Dotyczy to także stron z logo, więc odczyt może potrwać dłużej. Na stronach mieszanych program dołącza na początku wyniku wiersze z warstwy tekstowej, których nie odnalazł w OCR. Różnice w pisowni lub podziałach wierszy mogą powodować powtórzenia.
+Na stronach bez tekstu OCR obejmuje całą stronę. Na stronach mieszanych program zachowuje tekst z PDF-a i dopisuje brakujące wiersze odczytane z obszarów obrazów. Pomija obrazy zajmujące mniej niż 2% powierzchni strony, np. małe logo. Jeżeli taki obraz zawiera istotne dane, wymuś OCR całego pliku.
+
+Gdy OCR obrazu się nie powiedzie, program zachowuje warstwę tekstową i zgłasza ostrzeżenie z numerem strony. Sprawdź wtedy treść pominiętego obrazu. Przy skanie bez tekstu i przy wymuszonym OCR brak silnika nadal powoduje błąd.
 
 Porównaj wynik z oryginałem, szczególnie numery identyfikacyjne i adresy e-mail. Jeśli OCR wstawi dodatkowy znak między cyfry lub błędnie odczyta `@`, reguły mogą pominąć te dane przy maskowaniu.
 
